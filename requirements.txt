@@ -1,0 +1,74 @@
+# Python Dependencies for Humanoid Robot Project
+# Install with: pip install -r requirements.txt
+
+# ROS 2 Core (install via apt on Ubuntu)
+# sudo apt install ros-humble-ros-core
+
+# Real-time control and robotics
+numpy>=1.24.0
+scipy>=1.10.0
+matplotlib>=3.7.0
+
+# ROS 2 Python libraries
+rclpy>=0.0.0  # Install via apt: ros-humble-rclpy
+sensor-msgs>=0.0.0  # ros-humble-sensor-msgs
+geometry-msgs>=0.0.0  # ros-humble-geometry-msgs
+std-msgs>=0.0.0  # ros-humble-std-msgs
+trajectory-msgs>=0.0.0  # ros-humble-trajectory-msgs
+
+# Motion planning
+moveit-core>=0.0.0  # ros-humble-moveit-core
+moveit-ros-planning>=0.0.0  # ros-humble-moveit-ros-planning
+
+# Computer vision
+opencv-python>=4.8.0
+opencv-contrib-python>=4.8.0
+
+# Deep learning inference
+tensorrt>=8.6.0
+torch>=2.0.0
+torchvision>=0.15.0
+onnx>=1.14.0
+
+# SLAM and navigation
+scikit-learn>=1.3.0
+open3d>=0.16.0
+
+# Communication
+paho-mqtt>=1.6.1
+pyserial>=3.5
+
+# Configuration and logging
+pyyaml>=6.0
+python-dateutil>=2.8.0
+
+# Testing and development
+pytest>=7.4.0
+pytest-cov>=4.1.0
+black>=23.0.0
+flake8>=6.0.0
+mypy>=1.5.0
+
+# Utilities
+click>=8.1.0
+tqdm>=4.66.0
+Pillow>=10.0.0
+
+# GPU acceleration (for Jetson Orin Nano)
+cupy>=12.0.0  # CUDA acceleration
+
+# Optional: Visualization and UI
+pyqt5>=5.15.0
+vispy>=0.14.0
+
+# Optional: ROS 2 visualization
+plotjuggler-ros>=2.7.0
+
+# Development tools
+ipython>=8.10.0
+jupyter>=1.0.0
+notebook>=7.0.0
+
+# Optional: Real-time monitoring
+prometheus-client>=0.17.0
+grafana-api>=1.0.3
