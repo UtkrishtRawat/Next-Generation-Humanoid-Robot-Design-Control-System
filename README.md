@@ -1,341 +1,120 @@
-# Next-Generation Humanoid Robot Design & Control System
+# Humanoid Robot — Design Study & Motor Control Simulation
 
-A comprehensive engineering project for developing a 170cm tall humanoid robot with 35 degrees of freedom, advanced sensor integration, and ROS 2-based control architecture.
+I'm a B.Tech Robotics & AI student, and this repo is my design study for a
+human-scale humanoid robot: a bill of materials, a draft motor-control
+module in C, and a small Python simulation of a single joint's PID loop.
 
-## Project Overview
+To be clear about what this is **not**: there is no built robot, no CAD,
+no PCB schematics, and no ROS 2 code in this repo. An earlier version of
+this README described all of that as if it existed — it doesn't, and I've
+rewritten it to match what's actually here. The numbers below are design
+targets and rough estimates, not measured results.
 
-This repository contains complete technical specifications, CAD design blueprints, circuit schematics, and control software for building a functional humanoid robot platform. The design is based on industry standards from leading robotics companies and incorporates proven actuator technologies, sensor systems, and real-time control methodologies.
+## What's actually in this repo
 
-**Key Features:**
-- 170cm height with human-like proportions
-- 35 total degrees of freedom (arms, legs, torso, head, hands)
-- 18-DOF dexterous hand design with force feedback
-- 48V LiFePO4 power system with intelligent BMS
-- ROS 2 integration with real-time control loops
-- Multi-sensor fusion (IMU, depth camera, LIDAR, touch sensors)
-- Bipedal walking with dynamic balance control
-- Emergency stop and multiple failsafe mechanisms
+| File | What it is |
+|------|------------|
+| `motor_control_test.py` | Self-contained Python simulation of one joint (PID + simple inertia/friction plant) with 13 unit tests, plus a parabolic swing-foot trajectory. Standard library only. |
+| `motor_control.c` / `motor_control.h` | Draft PID motor-control module aimed at an STM32H745. Not tested on hardware; only motors 0–2 have PWM output, only motor 0 has an encoder read, temperature sensing is a placeholder. Compiles on a PC in a simulated "host test" mode (see below). |
+| `BOM.md` | Draft bill of materials with rough price estimates. Nothing has been purchased; several prices and part choices are unverified (notes in the file). |
+| `requirements.txt` | Empty of dependencies — the Python code uses only the standard library. |
+| `github_readme.md`, `gitignore` | Leftovers from the first upload: a duplicate of the old README and a `.gitignore` that was saved without the leading dot. Kept for now, to be deleted in a cleanup commit. The real `.gitignore` now exists alongside them. |
 
-## Directory Structure
+## Design targets (not built, not measured)
 
-```
-humanoid-robot/
-├── README.md
-├── docs/
-│   ├── SPECIFICATIONS.md           # Complete technical specs
-│   ├── ASSEMBLY_GUIDE.md           # Step-by-step assembly
-│   ├── CALIBRATION.md              # Sensor and motor calibration
-│   └── TESTING_PROCEDURES.md       # Validation and testing protocols
-├── cad/
-│   ├── body/
-│   │   ├── torso.stp
-│   │   ├── head.stp
-│   │   └── spine.stp
-│   ├── limbs/
-│   │   ├── arm_assembly.stp
-│   │   ├── leg_assembly.stp
-│   │   └── hand_assembly.stp
-│   └── electronics/
-│       ├── pcb_main.kicad_pcb
-│       ├── pcb_motor_driver.kicad_pcb
-│       └── schematic.kicad_sch
-├── firmware/
-│   ├── stm32h745/
-│   │   ├── main.c
-│   │   ├── motor_control.c
-│   │   ├── sensor_interface.c
-│   │   ├── safety_monitor.c
-│   │   └── Makefile
-│   └── jetson/
-│       ├── vision_pipeline.py
-│       ├── slam_node.py
-│       └── requirements.txt
-├── ros2_ws/
-│   ├── src/
-│   │   ├── robot_control/
-│   │   ├── motion_planning/
-│   │   ├── perception/
-│   │   └── safety_monitor/
-│   └── launch/
-│       ├── robot_startup.launch.py
-│       └── full_system.launch.py
-├── hardware/
-│   ├── BOM.csv
-│   ├── MOTOR_SPECS.md
-│   └── POWER_CALCULATIONS.md
-└── tests/
-    ├── motor_control_test.py
-    ├── gait_validation.py
-    └── sensor_calibration_test.py
-```
+The concept I'm working towards:
 
-## Hardware Components
+- **Height:** ~170 cm, human-like proportions
+- **Mass:** 68–75 kg including battery — this is a target, and honestly
+  probably optimistic once real actuators are sized properly
+- **Degrees of freedom:** 41 as a design target, broken down as
+  legs 12 (6 per leg), arms 14 (7 per arm including wrist), torso 3,
+  neck 2, hands 10 (one actuated DOF per finger, simplified).
+  For reference, the C code currently handles 6 motors and the BOM lists
+  ~42 actuators that aren't yet mapped 1:1 to these joints — closing
+  that gap is open work.
+- **Compute (planned):** STM32H745 for real-time joint control,
+  Jetson Orin Nano for vision. Neither is integrated with anything yet.
 
-### Main Specifications
+I dropped the walking-speed and payload figures from the old README —
+they were made up, and I have no basis for them until there's a leg
+design with real torque numbers behind it.
 
-| Component | Specification | Notes |
-|-----------|---------------|-------|
-| **Height** | 170 cm | Human-like scale |
-| **Weight** | 68-75 kg | Including battery |
-| **DOF** | 35 total | 4 neck, 28 arms, 3 torso, 10 legs |
-| **Power System** | 48V LiFePO4, 180Wh | ~4-6 hour runtime |
-| **Main MCU** | STM32H745 Dual-core | 480 MHz M7 + 240 MHz M4 |
-| **GPU** | NVIDIA Jetson Orin Nano | Vision & AI processing |
-| **Walking Speed** | 0.5-3.5 m/s | Adjustable gait |
-| **Payload** | 8-12 kg per arm | Carrying capacity |
+## Power: a reality check on the battery
 
-### Motor Configuration
+The BOM lists a 48 V, 180 Wh LiFePO4 pack. The old README claimed
+4–6 hours of runtime from it, which doesn't hold up: runtime is just
+180 Wh divided by average power draw.
 
-- **6 Primary BLDC Motors** (100-200W): Shoulders, elbows, hips, knees, ankles
-- **20 Micro BLDC Motors** (15-25W): Hand and finger actuation
-- **Gearbox Types**: Harmonic drives (50-100:1), Cycloidal reducers (10-30:1), Strain wave (20-80:1)
-- **Total Installed Torque**: ~2200 Nm continuous
+| Average draw | Runtime from 180 Wh | What that roughly corresponds to |
+|--------------|--------------------|----------------------------------|
+| 45 W | 4 h | Electronics and light bench testing only |
+| 180 W | 1 h | Standing / very light activity, optimistic |
+| 360 W | 30 min | Walking a robot of this size, if efficient |
+| 600 W | 18 min | Walking with less optimistic assumptions |
 
-### Power Distribution
+So 4–6 hours would need the whole 70 kg robot to average 30–45 W, which
+is not credible for walking. A pack in the 1–2 kWh range would be needed
+for multi-hour operation, with the mass penalty that brings. These are
+back-of-envelope figures to size the problem, not test data.
 
-```
-48V LiFePO4 Battery (180Wh)
-    ↓ [Smart BMS Module]
-    ├→ 48V Main Rail (motor drivers)
-    ├→ 24V Aux Rail (buck converter 1, 15A)
-    ├→ 12V Logic Rail (buck converter 2, 20A)
-    └→ 5V Core Rail (buck converter 3, 10A)
-```
+## Running the simulation and tests
 
-## Getting Started
-
-### Prerequisites
-
-- Ubuntu 22.04 LTS or 24.04
-- ROS 2 Humble or later
-- Python 3.10+
-- STM32CubeMX 6.9+ (for firmware)
-- KiCAD 7.0+ (for PCB modifications)
-
-### Quick Start - Simulation Only
+No dependencies to install — Python 3 standard library only.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/humanoid-robot.git
-cd humanoid-robot
-
-# Install ROS 2 dependencies
-sudo apt install ros-humble-moveit2 ros-humble-nav2 \
-                  ros-humble-perception-pcl ros-humble-realsense2-*
-
-# Build ROS 2 workspace
-cd ros2_ws
-colcon build --symlink-install
-
-# Source setup
-source install/setup.bash
-
-# Launch simulation
-ros2 launch robot_control robot_sim.launch.py
+python3 motor_control_test.py
 ```
 
-### Hardware Setup
+This runs 13 tests: PID step response, settling time, overshoot,
+steady-state error, current/velocity/temperature limits, and the
+swing-foot trajectory. All 13 pass as of this writing. Remember the
+plant is a toy model (no gravity, backlash, or joint coupling), so
+passing tests mean the control logic is self-consistent, not that a real
+joint will behave this way.
 
-1. **Mechanical Assembly**: Follow `docs/ASSEMBLY_GUIDE.md` for step-by-step instructions
-2. **Electronics Integration**: Refer to `SPECIFICATIONS.md` for wiring and connections
-3. **Firmware Flashing**: 
-   ```bash
-   cd firmware/stm32h745
-   make clean
-   make build
-   make flash DEVICE=/dev/ttyUSB0
-   ```
-4. **Calibration**: Run `docs/CALIBRATION.md` procedures for IMU, motors, and sensors
+## Compiling the C code (host smoke test)
 
-## Control Architecture
-
-### Software Stack
-
-```
-ROS 2 Application Layer
-    ├── MoveIt2 Motion Planner
-    ├── Nav2 Navigation Stack
-    ├── Vision Pipeline (OpenCV + TensorRT)
-    └── Safety Monitor Node
-
-STM32H745 Real-time Core
-    ├── Joint Controllers (PID)
-    ├── Gait Generator
-    ├── Sensor Fusion (IMU, encoders)
-    └── Emergency Monitor
-
-Motor Drivers (CAN + PWM)
-    ├── DRV8353RS Gate Drivers (6 primary motors)
-    └── L298N Modules (20 secondary motors)
-```
-
-### Communication Protocol
-
-- **CAN Bus**: 1 Mbps for distributed motor node communication
-- **ROS 2 Topics**: IMU, joint states, motor commands
-- **WiFi 6**: ESP32 module for telemetry and remote monitoring
-- **UART**: Debug interface for firmware development
-
-## Development Guide
-
-### Adding New Functionality
-
-**Motor Control Module**
-```c
-// firmware/stm32h745/motor_control.c
-#include "motor_control.h"
-
-typedef struct {
-    uint8_t motor_id;
-    float target_position;
-    float current_position;
-    float pid_kp, pid_ki, pid_kd;
-    float integral_error;
-} MotorController;
-
-void motor_pid_update(MotorController *ctrl, float dt) {
-    float error = ctrl->target_position - ctrl->current_position;
-    ctrl->integral_error += error * dt;
-    
-    float output = (ctrl->pid_kp * error) +
-                   (ctrl->pid_ki * ctrl->integral_error) +
-                   (ctrl->pid_kd * (-ctrl->current_position)); // derivative on feedback
-    
-    motor_set_pwm(ctrl->motor_id, output);
-}
-```
-
-**Gait Generation (ROS 2 Node)**
-```python
-# ros2_ws/src/motion_planning/gait_generator.py
-import rclpy
-from rclpy.node import Node
-import numpy as np
-
-class GaitGenerator(Node):
-    def __init__(self):
-        super().__init__('gait_generator')
-        self.step_length = 0.6  # meters
-        self.cadence = 1.5  # Hz
-        self.stance_phase = 0.6
-        
-    def compute_swing_trajectory(self, phase: float, foot: str):
-        """Compute foot position during swing phase"""
-        if phase < self.stance_phase:
-            return self.stance_trajectory(phase / self.stance_phase, foot)
-        else:
-            swing_progress = (phase - self.stance_phase) / (1 - self.stance_phase)
-            return self.swing_trajectory(swing_progress, foot)
-    
-    def swing_trajectory(self, t: float, foot: str):
-        """Parabolic swing trajectory for foot clearance"""
-        height = 0.15 * 4 * t * (1 - t)  # 15cm max clearance
-        position = self.step_length * t
-        return {'height': height, 'forward': position}
-```
-
-### Testing Your Changes
+The firmware targets an STM32H745 and can't be built from this repo
+alone — it needs the CMSIS/HAL headers, startup code, and a linker
+script, which aren't included. What you can do is compile the control
+logic on a PC against a simulated plant:
 
 ```bash
-# Unit tests for motor control
-python3 tests/motor_control_test.py
-
-# Gait validation (with hardware in the loop)
-python3 tests/gait_validation.py --sim-only
-
-# Full system integration test
-cd ros2_ws
-colcon test --packages-select robot_control
+gcc -DHOST_TEST -Wall -Wextra -std=c11 motor_control.c -lm -o motor_control_host
+./motor_control_host
 ```
 
-## Calibration Procedures
+Expected output: motor 0 reaches ~90° in simulation with no safety flags.
 
-### Motor Encoder Calibration
+## Limitations
 
-```bash
-# Interactive motor calibration script
-python3 firmware/stm32h745/tools/motor_calibrate.py \
-    --port /dev/ttyUSB0 \
-    --motor-id 1 \
-    --range 360
-```
+- No mechanical design exists yet — no CAD, no joint torque calculations,
+  so actuator choices in the BOM are placeholders, not sized parts.
+- The PID simulation models one isolated joint. A real humanoid joint
+  sees gravity, varying inertia, and gearbox backlash, none of which
+  are in the model.
+- The C module is a sketch: motors 3–5 have no PWM output, all motors
+  read motor 0's encoder, the encoder count isn't unwrapped across
+  revolutions, temperature is hardcoded to 25 °C (so the thermal cutoff
+  can't trigger), and the timer/ADC register setup is unverified.
+- BOM prices are rough web estimates, some certainly too low (harmonic
+  drives and Maxon motors especially). The line items sum to about
+  $11,400 before shipping, tax, or custom parts — treat it as a floor,
+  not a budget.
 
-### IMU Calibration
+## Next steps
 
-```bash
-# Calibrate gyroscope bias (keep robot stationary on flat surface)
-ros2 run robot_control calibrate_imu_static
+1. Pick one joint (probably a knee or elbow), do the torque maths
+   properly, and size a real motor + gearbox for it.
+2. Bench-test that single joint with the PID code on actual hardware
+   and tune against a real encoder.
+3. Only then scale up: leg prototype, balance control, and eventually
+   the ROS 2 layer the old README pretended already existed.
+4. Clean up the duplicate `github_readme.md` and misnamed `gitignore`.
 
-# Magnetometer calibration (move robot in figure-8 patterns)
-ros2 run robot_control calibrate_magnetometer --duration 120
-```
+## References I was reading
 
-## Performance Metrics
-
-Tested performance characteristics:
-
-- **Gait Stability**: ±5cm CoM deviation during walking
-- **Motor Response Time**: <100ms command to motor movement
-- **Sensor Latency**: IMU 20ms, cameras 40-50ms, LIDAR 100ms
-- **Thermal Stability**: Steady state temperature <75°C at 50% duty cycle
-- **Battery Runtime**: 4-6 hours continuous light activity
-
-## Troubleshooting
-
-### Common Issues
-
-**Motor Not Responding**
-- Check CAN bus termination (should have 120Ω resistors at both ends)
-- Verify motor driver power supply (48V rail should be 47-49V)
-- Confirm encoder connection and quadrature decoding
-
-**IMU Data Drift**
-- Run magnetometer calibration (influenced by nearby steel/magnets)
-- Check I2C bus pull-up resistors (should be 4.7kΩ)
-- Verify sensor orientation matches calibration
-
-**Gait Instability**
-- Increase ankle stiffness (increase ankle joint PID gains)
-- Check foot pressure sensor thresholds
-- Verify hip motor is properly centered before startup
-
-## Contributing
-
-1. Fork the repository
-2. Create feature branch (`git checkout -b feature/improvement`)
-3. Commit changes (`git commit -am 'Add feature'`)
-4. Push to branch (`git push origin feature/improvement`)
-5. Submit pull request
-
-Code style: Follow PEP 8 for Python, MISRA C for embedded code.
-
-## Safety Disclaimer
-
-This robot operates high-power motors and can cause injury. Always:
-- Wear protective equipment when testing
-- Keep emergency stop button accessible
-- Never disable safety monitoring features
-- Follow all procedures in `docs/SAFETY_PROTOCOLS.md`
-
-## References
-
-- Unitree H1 Humanoid Robot Specifications
-- Boston Dynamics Atlas Technical Documentation
-- ROS 2 Best Practices Guide
-- IEEE/RSJ HUMANOIDS Conference Papers
-
-
-
-
-
-## Contact & Support
-
-For issues, questions, or contributions:
-- Email: utkrishtrawat010@gmail.com
-
-
----
-
-**Last Updated**: December 2025
-**Current Version**: 1.0.0
-**Status**: Active Development
+- Unitree H1 / Boston Dynamics Atlas published specs (for scale sanity checks)
+- ROS 2 documentation
+- STM32H745 reference manual

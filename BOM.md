@@ -1,14 +1,23 @@
-# Complete Bill of Materials - Humanoid Robot Project
+# Draft Bill of Materials - Humanoid Robot Design Study
 
 Last Updated: December 2025
-Revision: 1.2
+Revision: 1.2 (honesty pass: totals reconciled, unverified items flagged)
+
+> **Status: draft estimate, nothing purchased.** Prices are rough web
+> estimates from when this was written and several are almost certainly
+> too low — harmonic drives at $280 and Maxon EC-90 motors at $120 in
+> particular would cost far more from real suppliers. Actuators are not
+> yet sized from joint torque calculations, and the ~42 actuators listed
+> are not mapped 1:1 to the 41-DOF design target in the README. Treat
+> the total as a floor, not a budget.
 
 ## Summary
 
-- **Total Components**: 280+ individual parts
-- **Estimated Total Cost**: $12,000 - $15,000 USD (component cost only)
-- **Assembly Time**: 120-180 hours (with experience)
-- **Lead Time**: 4-8 weeks (depends on custom gearbox procurement)
+- **Estimated Total Cost**: ~$11,370 USD by line-item sum (component
+  cost only; excludes shipping, tax, custom machining, and tools)
+- **Assembly Time**: unknown — the 120-180 hours previously stated was
+  a guess, and there's no mechanical design to assemble yet
+- **Lead Time**: unknown until parts are actually specified
 
 ---
 
@@ -87,8 +96,8 @@ Revision: 1.2
 
 | Part ID | Description | Qty | Power | Voltage | Speed | Supplier | Cost |
 |---------|-------------|-----|-------|---------|-------|----------|------|
-| SERVO-TOWER-MG90S | Metal gear servo 0.5 kg-cm 12V | 20 | 3.6W | 12V | 60 rpm | Tower Pro | $8 ea / $160 |
-| SERVO-METAL-18KG | Metal servo 18 kg-cm 48V micro | 10 | 6W | 12V | 90 rpm | Various | $12 ea / $120 |
+| SERVO-TOWER-MG90S | Metal gear servo ~1.8 kg-cm, 4.8-6V (not 12V) | 20 | 3.6W | 5V | 60 rpm | Tower Pro | $8 ea / $160 |
+| SERVO-METAL-18KG | Metal servo 18 kg-cm (voltage/part unverified) | 10 | 6W | 12V | 90 rpm | Various | $12 ea / $120 |
 
 ### Linear Actuators
 
@@ -117,14 +126,14 @@ Revision: 1.2
 | DRV8353RS | TI 3-phase gate driver IC | 3 | $45 | $135 | 10A phase | TI/Mouser |
 | MOSFET-IRF3205 | Power MOSFET N-channel 55V 110A | 24 | $3.50 | $84 | 110A peak | Various |
 | MOSFET-DRIVER-IR2104 | IR2104 MOSFET driver IC | 6 | $5 | $30 | Bootstrap compatible | TI |
-| L298N-MODULE | L298N dual motor driver module | 10 | $5 | $50 | 2A continuous | eBay/Amazon |
+| L298N-MODULE | L298N dual motor driver module | 10 | $5 | $50 | 2A continuous | eBay/Amazon | Note: L298N drives brushed DC motors, not BLDC/servos — wrong part for the actuators above, needs replacing |
 | GATE-DRIVER-TL494 | TL494 PWM controller IC | 2 | $3 | $6 | 100mA output | Various |
 
 ### Power Management & Battery
 
 | Part ID | Description | Qty | Capacity | Voltage | Unit Cost | Total | Notes |
 |---------|-------------|-----|----------|---------|-----------|-------|-------|
-| LIFEPO4-BATTERY | 48V 180Wh LiFePO4 battery pack | 1 | 180 Wh | 48V nominal | $380 | $380 | 4-6 hour runtime |
+| LIFEPO4-BATTERY | 48V 180Wh LiFePO4 battery pack | 1 | 180 Wh | 48V nominal | $380 | $380 | Undersized for walking — see runtime table in README (30-60 min realistic, not 4-6 h) |
 | BMS-16S | 16S LiFePO4 BMS module with balancing | 1 | - | 48V | $95 | $95 | Smart monitoring |
 | BUCK-48-24-15A | 48V→24V 15A buck converter | 1 | - | Input 48V | $45 | $45 | Auxiliary power rail |
 | BUCK-48-12-20A | 48V→12V 20A buck converter | 1 | - | Input 48V | $55 | $55 | Mid-level sensors |
@@ -150,12 +159,12 @@ Revision: 1.2
 
 | Part ID | Description | Qty | Standard | Unit Cost | Total | Supplier |
 |---------|-------------|-----|----------|-----------|-------|----------|
-| ESP32-WIFI6 | ESP32-S3 WiFi 6 module | 1 | 802.11ax | $15 | $15 | Espressif |
+| ESP32-S3 | ESP32-S3 module (WiFi 4 / 802.11n, not WiFi 6) | 1 | 802.11n | $15 | $15 | Espressif |
 | CAN-TRANSCEIVER-TJA1050 | TJA1050 CAN transceiver IC | 2 | CAN 2.0B | $3 | $6 | TI/NXP |
 | HC-05 | HC-05 Bluetooth module (optional) | 1 | Bluetooth 4.0 | $8 | $8 | Various |
 | USB-HUB-3.0 | USB 3.0 hub internal mount | 1 | USB 3.0 | $20 | $20 | Various |
 
-**Electronics Subtotal**: $2,050
+**Electronics Subtotal**: $2,214
 
 ---
 
@@ -237,18 +246,22 @@ Revision: 1.2
 
 ## COST SUMMARY BY CATEGORY
 
-| Category | Component Count | Subtotal | Percentage |
-|----------|-----------------|----------|-----------|
-| Structural (metals, fasteners) | 18 | $1,669.50 | 13% |
-| Bearings & joints | 58 | $844 | 7% |
-| Gearboxes & reducers | 18 | $3,600 | 28% |
-| Motors & actuators | 42 | $1,470 | 12% |
-| Electronics & control | 68 | $2,050 | 16% |
-| PCB & assembly | 6 | $861 | 7% |
-| Cables & connectors | 178 | $184.50 | 1.5% |
-| Thermal management | 10 | $158 | 1% |
-| Assembly hardware | 9 | $369 | 3% |
-| **TOTAL** | **~407 parts** | **~$11,206** | **100%** |
+| Category | Subtotal | Share |
+|----------|----------|-------|
+| Structural (metals, fasteners) | $1,669.50 | 15% |
+| Bearings & joints | $844 | 7% |
+| Gearboxes & reducers | $3,600 | 32% |
+| Motors & actuators | $1,470 | 13% |
+| Electronics & control | $2,214 | 19% |
+| PCB & assembly | $861 | 8% |
+| Cables & connectors | $184.50 | 2% |
+| Thermal management | $158 | 1% |
+| Assembly hardware | $369 | 3% |
+| **TOTAL** | **~$11,370** | **100%** |
+
+(Shares rounded. An earlier version of this table had an electronics
+subtotal that didn't match its line items and percentages that didn't
+match the subtotals.)
 
 ---
 
@@ -273,5 +286,5 @@ Revision: 1.2
 
 **BOM Version**: 1.2
 **Last Updated**: December 2025
-**Prepared By**: Robotics Engineering Team
-**Contact**: Reach out with component substitution questions
+**Prepared By**: Utkrisht Rawat (student design study — not a
+procurement-ready document)

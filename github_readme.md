@@ -1,3 +1,9 @@
+> **Superseded.** This is a duplicate of the original README from the
+> first upload and contains claims (CAD files, ROS 2 workspace, 4-6 h
+> battery runtime, etc.) that were never true of this repo. See
+> [README.md](README.md) for the corrected version. This file is kept
+> only until a cleanup commit deletes it.
+
 # Next-Generation Humanoid Robot Design & Control System
 
 A comprehensive engineering project for developing a 170cm tall humanoid robot with 35 degrees of freedom, advanced sensor integration, and ROS 2-based control architecture.

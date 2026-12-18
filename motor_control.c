@@ -1,9 +1,23 @@
-// Motor Control Module - STM32H745
-// Main motor driver implementation for humanoid robot
-// Handles PID control, encoder feedback, and safety limits
+// Motor Control Module - STM32H745 (draft, NOT tested on hardware)
+//
+// PID position control for up to 6 motors with encoder feedback and
+// over-current / over-temperature cutoffs. This is early firmware
+// sketch code: only motors 0-2 have PWM output wired up, only motor 0
+// has an encoder read, temperature sensing is a placeholder, and the
+// timer/ADC register setup has not been verified against a real board
+// or clock configuration. Building for the STM32 needs the STM32H745
+// CMSIS/HAL headers, startup code and a linker script, none of which
+// are in this repo.
+//
+// For a PC smoke test of the control logic (simulated plant, no
+// hardware):  gcc -DHOST_TEST -Wall -Wextra -std=c11 motor_control.c -lm -o motor_control_host
 
 #include "motor_control.h"
-#include "stm32h745xx.h"
+#ifndef HOST_TEST
+#include "stm32h745xx.h"  // CMSIS device header, not included in this repo
+#else
+#include <stdio.h>
+#endif
 #include <string.h>
 #include <math.h>
 
@@ -22,7 +36,7 @@ typedef struct {
     // PID parameters
     float kp, ki, kd;
     float integral_error;
-    float last_error;
+    float last_position;  // previous encoder reading, for velocity
     
     // Safety limits
     float max_velocity;         // degrees/second
@@ -36,6 +50,13 @@ typedef struct {
 } MotorController;
 
 static MotorController motors[NUM_MOTORS];
+
+#ifdef HOST_TEST
+// Simulated plant for the PC smoke test: position integrates the PWM
+// command as a simple velocity source. Nothing like a real motor.
+static float host_position[NUM_MOTORS];
+static int16_t host_pwm[NUM_MOTORS];
+#endif
 
 // Function prototypes
 static void motor_pwm_set(uint8_t motor_id, int16_t pwm_value);
@@ -57,7 +78,7 @@ void motor_control_init(void) {
         motors[i].ki = 0.5f;
         motors[i].kd = 2.0f;
         motors[i].integral_error = 0;
-        motors[i].last_error = 0;
+        motors[i].last_position = 0;
         
         // Safety parameters
         motors[i].max_velocity = 180.0f;  // degrees/sec
@@ -67,6 +88,7 @@ void motor_control_init(void) {
         motors[i].error_flag = 0;
     }
     
+#ifndef HOST_TEST
     // Configure PWM timers (TIM1, TIM3, TIM4 for motor drives)
     // TIM1: Motors 0-2 (shoulders, elbows)
     // TIM3: Motors 3-4 (hips)
@@ -82,9 +104,12 @@ void motor_control_init(void) {
     GPIOA->MODER |= 0x2 << (8*2) | 0x2 << (9*2) | 0x2 << (10*2);  // Alternate function
     GPIOA->AFR[1] |= 0x111 << 0;  // AF1 for TIM1
     
-    // Set PWM frequency to 32 kHz (for low EMI)
+    // ARR matches the +-4095 command range used below. At a 480 MHz
+    // timer clock that is ~117 kHz; the actual timer clock depends on
+    // the clock tree setup, which is not in this repo, so treat the
+    // frequency as unverified.
     TIM1->PSC = 0;  // No prescaler
-    TIM1->ARR = 2812;  // 480MHz / 2812 = 32 kHz
+    TIM1->ARR = 4095;
     TIM1->CCMR1 = 0x6868;  // PWM mode 1
     TIM1->CCER = 0x111;  // Enable compare output
     TIM1->CR1 |= TIM_CR1_CEN;  // Enable timer
@@ -106,6 +131,7 @@ void motor_control_init(void) {
     ADC1->CFGR = 0x30000;  // 16-bit resolution
     ADC1->SQR1 = 0x200;  // 1 conversion
     ADC1->SQR3 = 0x3;  // Channel 3 (PA3)
+#endif  // HOST_TEST
 }
 
 // Main control loop - called at 1kHz from scheduler
@@ -120,9 +146,9 @@ void motor_control_update(void) {
         motors[i].current_position = encoder_read_degrees(i);
         
         // Calculate velocity (first-order filter)
-        float raw_velocity = (motors[i].current_position - motors[i].last_error) / DT;
+        float raw_velocity = (motors[i].current_position - motors[i].last_position) / DT;
         motors[i].current_velocity = 0.7f * motors[i].current_velocity + 0.3f * raw_velocity;
-        motors[i].last_error = motors[i].current_position;
+        motors[i].last_position = motors[i].current_position;
         
         // Check safety limits
         current = get_motor_current(i);
@@ -153,11 +179,19 @@ void motor_control_update(void) {
         float d_term = motors[i].kd * (-motors[i].current_velocity);
         
         float control_output = p_term + i_term + d_term;
-        
-        // Saturation: limit PWM to ±4095
+
+        // Velocity limit: don't drive harder in the direction the
+        // joint is already moving too fast.
+        if ((motors[i].current_velocity > motors[i].max_velocity && control_output > 0) ||
+            (motors[i].current_velocity < -motors[i].max_velocity && control_output < 0)) {
+            control_output = 0;
+        }
+
+        // Saturation: limit PWM to ±4095 (clamp as float first, so a
+        // large error can't overflow the int16 cast)
+        if (control_output > 4095.0f) control_output = 4095.0f;
+        if (control_output < -4095.0f) control_output = -4095.0f;
         int16_t pwm_command = (int16_t)(control_output);
-        if (pwm_command > 4095) pwm_command = 4095;
-        if (pwm_command < -4095) pwm_command = -4095;
         
         motor_pwm_set(i, pwm_command);
     }
@@ -165,6 +199,10 @@ void motor_control_update(void) {
 
 // Set motor PWM value (±4095 = ±100%)
 static void motor_pwm_set(uint8_t motor_id, int16_t pwm_value) {
+#ifdef HOST_TEST
+    if (motor_id < NUM_MOTORS) host_pwm[motor_id] = pwm_value;
+    return;
+#else
     uint16_t abs_pwm = (uint16_t)((pwm_value > 0) ? pwm_value : -pwm_value);
     uint8_t direction = (pwm_value > 0) ? 1 : 0;
     
@@ -179,18 +217,37 @@ static void motor_pwm_set(uint8_t motor_id, int16_t pwm_value) {
         HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, direction ? GPIO_PIN_SET : GPIO_PIN_RESET);
         TIM1->CCR3 = abs_pwm;
     }
-    // ... handle motors 3-5 with TIM3 and TIM4
+    // TODO: motors 3-5 (TIM3/TIM4) are not implemented yet, so those
+    // motors currently get no PWM output at all.
+#endif
 }
 
 // Read encoder position in degrees
 static float encoder_read_degrees(uint8_t motor_id) {
-    uint16_t raw_count = TIM5->CNT;  // Simplified: only Motor 0
+#ifdef HOST_TEST
+    // Advance the simulated plant one step: velocity ~ PWM command.
+    if (motor_id >= NUM_MOTORS) return 0.0f;
+    host_position[motor_id] += (float)host_pwm[motor_id] * 0.1f * DT;
+    return host_position[motor_id];
+#else
+    (void)motor_id;  // TODO: only motor 0's encoder (TIM5) is read;
+                     // every motor currently reports motor 0's position.
+    // Note: TIM5->CNT is a raw wrapping count, so this also needs
+    // multi-turn unwrapping before it means anything for a joint
+    // that rotates past one revolution.
+    uint16_t raw_count = TIM5->CNT;
     float turns = (float)raw_count / (float)ENCODER_PPR;
     return turns * 360.0f;  // Convert to degrees
+#endif
 }
 
 // Read motor current via ADC
 static float get_motor_current(uint8_t motor_id) {
+#ifdef HOST_TEST
+    if (motor_id >= NUM_MOTORS) return 0.0f;
+    return fabsf((float)host_pwm[motor_id]) / 4095.0f * 8.0f;  // fake, amps
+#else
+    (void)motor_id;  // TODO: always reads the same ADC channel
     // Start ADC conversion
     ADC1->CFGR &= ~ADC_CFGR_CONT;
     ADC1->CR |= ADC_CR_ADSTART;
@@ -201,16 +258,17 @@ static float get_motor_current(uint8_t motor_id) {
     uint16_t adc_raw = ADC1->DR;
     float voltage = (float)adc_raw * 3.3f / 4095.0f;  // 12-bit to voltage
     float current = voltage / 0.2f;  // Assuming 0.2V = 1A scaling
-    
+
     return current;
+#endif
 }
 
 // Read motor winding temperature
 static float get_motor_temperature(uint8_t motor_id) {
-    // Simplified: use NTC thermistor in motor
-    // Read from dedicated ADC channel
-    float temp = 25.0f;  // Placeholder
-    return temp;
+    (void)motor_id;
+    // TODO: placeholder. No thermistor is actually read yet, so the
+    // over-temperature cutoff above can never trigger on hardware.
+    return 25.0f;
 }
 
 // Set target position for a motor (in degrees)
@@ -259,3 +317,26 @@ void motor_clear_error(uint8_t motor_id) {
     if (motor_id >= NUM_MOTORS) return;
     motors[motor_id].error_flag = 0;
 }
+
+#ifdef HOST_TEST
+// PC smoke test: drive motor 0 to 90 degrees in the simulated plant
+// and check it gets there without tripping a safety flag.
+int main(void) {
+    motor_control_init();
+    motor_set_target(0, 90.0f);
+    for (int step = 0; step < 5000; step++) {  // 5 s at 1 kHz
+        motor_control_update();
+    }
+    float position = motor_get_position(0);
+    float velocity = motor_get_velocity(0);
+    uint8_t error = motor_get_error(0);
+    printf("target=90.00 deg  position=%.2f deg  velocity=%.2f deg/s  error_flag=0x%02x\n",
+           position, velocity, error);
+    if (fabsf(position - 90.0f) > 2.0f || error != 0) {
+        printf("HOST TEST FAILED\n");
+        return 1;
+    }
+    printf("HOST TEST PASSED (simulated plant only, no hardware involved)\n");
+    return 0;
+}
+#endif

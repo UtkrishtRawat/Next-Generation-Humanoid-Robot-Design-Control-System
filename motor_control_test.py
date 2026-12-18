@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Motor Control Test Suite
-Tests PID controller performance and safety mechanisms
+Motor control simulation and tests.
+
+This is a small, self-contained toy model of one joint: a PID controller
+driving a simple inertia + friction plant, plus a parabolic swing-foot
+trajectory. It is NOT connected to real hardware and does not model
+gravity, gear backlash, joint coupling, or a real motor's electrical
+behaviour. Its only job is to sanity-check the PID gains and the
+safety-limit logic before anything is tried on a bench motor.
+
+Standard library only. Run with:  python3 motor_control_test.py
 """
 
+import sys
 import unittest
-import math
-import time
-from collections import namedtuple
-
-# Mock motor controller for testing
-MotorState = namedtuple('MotorState', ['position', 'velocity', 'current', 'temperature'])
 
 class MotorControllerSimulator:
     """Simulates motor behavior for testing PID control"""
@@ -38,6 +41,14 @@ class MotorControllerSimulator:
         self.dt = 0.001  # 1ms timestep
         self.time = 0.0
         self.enabled = True
+
+        # Safety limits (same values as motor_control.c)
+        self.max_velocity = 180.0   # degrees/sec
+        self.max_current = 10.0     # amps
+        self.max_acceleration = 900.0  # degrees/sec^2, torque saturation
+        self.temp_limit = 95.0      # Celsius, thermal cutoff
+        self.ambient_temp = 25.0
+        self.peak_current = 0.0
         
     def set_target(self, target_degrees):
         """Set target position"""
@@ -45,6 +56,8 @@ class MotorControllerSimulator:
     
     def update(self):
         """Simulate one control loop iteration"""
+        if self.temperature >= self.temp_limit:
+            self.enabled = False  # thermal cutoff, checked every cycle
         if not self.enabled:
             self.velocity *= 0.95  # Coast to stop with friction
             self.position += self.velocity * self.dt
@@ -64,17 +77,33 @@ class MotorControllerSimulator:
         control_output = p_term + i_term + d_term
         
         # Motor dynamics simulation
-        # F = ma + friction
+        # F = ma + friction. Acceleration is saturated, the way a real
+        # drive saturates when it hits its torque/current limit -- without
+        # this the model accelerates to thousands of deg/s and draws
+        # thousands of amps, which is what the old version did.
         self.acceleration = (control_output - self.friction * self.velocity) / self.inertia
+        self.acceleration = max(-self.max_acceleration,
+                                min(self.max_acceleration, self.acceleration))
         self.velocity += self.acceleration * self.dt
+        # Velocity limit enforced by the controller
+        self.velocity = max(-self.max_velocity,
+                            min(self.max_velocity, self.velocity))
         self.position += self.velocity * self.dt
-        
-        # Simulate current proportional to acceleration
-        self.current = 2.0 + abs(self.acceleration) * 0.5
-        
-        # Temperature rise with current
-        self.temperature += (self.current - 0.5) * 0.1 * self.dt
-        self.temperature -= 0.05 * self.dt  # Natural cooling
+
+        # Current roughly proportional to torque (i.e. acceleration),
+        # clamped at the drive's current limit.
+        self.current = min(self.max_current,
+                           0.2 + abs(self.acceleration) * 0.005)
+        self.peak_current = max(self.peak_current, self.current)
+
+        # Heating ~ I^2 (winding losses), cooling towards ambient.
+        # Coefficients are order-of-magnitude guesses, not measured.
+        self.temperature += 0.02 * self.current ** 2 * self.dt
+        self.temperature -= 0.01 * (self.temperature - self.ambient_temp) * self.dt
+
+        # Thermal cutoff
+        if self.temperature >= self.temp_limit:
+            self.enabled = False
         
         self.time += self.dt
         self.last_error = error
@@ -109,38 +138,31 @@ class TestMotorControl(unittest.TestCase):
         print(f"✓ Step response: target=90°, actual={self.motor.position:.2f}°")
     
     def test_settling_time(self):
-        """Test settling time (time to reach steady state)"""
+        """Test settling time (time to reach and stay within 0.5 deg)"""
         self.motor.set_target(45.0)
-        
-        settling_times = []
-        for t in [0.5, 1.0, 1.5, 2.0]:
-            self.motor.time = 0
-            self.motor.position = 0
-            self.motor.velocity = 0
-            self.motor.integral = 0
-            
-            self.motor.run_for(t)
-            error = self.motor.get_error()
-            
-            if error < 0.5:  # Within 0.5 degrees
-                settling_times.append(t)
-                break
-        
-        self.assertTrue(len(settling_times) > 0)
-        print(f"✓ Settling time: {settling_times[0]:.3f}s for 0.5° accuracy")
+
+        last_outside_band = 0.0
+        for step in range(2000):  # 2 seconds at 1ms steps
+            self.motor.update()
+            if self.motor.get_error() >= 0.5:
+                last_outside_band = (step + 1) * self.motor.dt
+
+        self.assertLess(last_outside_band, 2.0)
+        print(f"✓ Settling time: {last_outside_band:.3f}s for 0.5° accuracy")
     
     def test_overshoot(self):
-        """Test for excessive overshoot"""
+        """Test for excessive overshoot (tracked over the whole run)"""
         self.motor.set_target(90.0)
-        self.motor.run_for(0.5)
-        
+
         max_pos = self.motor.position
-        self.motor.run_for(1.5)
-        
-        if max_pos > self.motor.target:
-            overshoot_pct = (max_pos - self.motor.target) / self.motor.target * 100
-            self.assertLess(overshoot_pct, 15.0)  # Allow max 15% overshoot
-            print(f"✓ Overshoot: {overshoot_pct:.1f}% (acceptable)")
+        for _ in range(2000):  # 2 seconds
+            self.motor.update()
+            max_pos = max(max_pos, self.motor.position)
+
+        overshoot_pct = max(0.0, (max_pos - self.motor.target)
+                            / self.motor.target * 100)
+        self.assertLess(overshoot_pct, 15.0)  # Allow max 15% overshoot
+        print(f"✓ Overshoot: {overshoot_pct:.1f}% (acceptable)")
     
     def test_steady_state_error(self):
         """Test steady-state error is minimal"""
@@ -157,8 +179,9 @@ class TestMotorControl(unittest.TestCase):
         self.motor.run_for(2.0)
         
         max_current = 10.0  # Safety limit
-        self.assertLess(self.motor.current, max_current)
-        print(f"✓ Peak current: {self.motor.current:.2f}A (limit: {max_current}A)")
+        # Check the peak over the whole move, not just the settled value
+        self.assertLessEqual(self.motor.peak_current, max_current)
+        print(f"✓ Peak current: {self.motor.peak_current:.2f}A (limit: {max_current}A)")
     
     def test_temperature_monitoring(self):
         """Test temperature rise during operation"""
@@ -213,27 +236,33 @@ class TestSafetyMechanisms(unittest.TestCase):
         """Test velocity limiting"""
         motor = MotorControllerSimulator(0)
         motor.set_target(180.0)
-        motor.run_for(0.1)
-        
+        peak_velocity = 0.0
+        for _ in range(2000):  # track peak over the whole move
+            motor.update()
+            peak_velocity = max(peak_velocity, abs(motor.velocity))
+
         max_allowed_velocity = 180.0  # degrees/sec safety limit
-        self.assertLess(abs(motor.velocity), max_allowed_velocity * 1.1)
-        print(f"✓ Velocity limit enforced: {abs(motor.velocity):.1f}°/s")
+        self.assertLessEqual(peak_velocity, max_allowed_velocity * 1.01)
+        print(f"✓ Velocity limit enforced: peak {peak_velocity:.1f}°/s")
     
     def test_temperature_protection(self):
-        """Test temperature shutdown would activate"""
+        """Test thermal cutoff disables the motor at the limit"""
         motor = MotorControllerSimulator(0)
-        motor.kp = 50  # Aggressive tuning
-        motor.set_target(180.0)
-        
-        shutdown_temp = 95.0
+        motor.set_target(90.0)
+        # Simulate a temperature reading over the limit (e.g. a stalled
+        # motor heating up); the next control cycle must cut it off.
+        motor.temperature = motor.temp_limit + 5.0
+        motor.run_for(0.1)
+        self.assertFalse(motor.enabled)
+        print(f"✓ Temp shutdown triggered at {motor.temperature:.1f}°C")
+
+        # And a normal move should stay well below the limit
+        motor = MotorControllerSimulator(0)
+        motor.set_target(90.0)
         motor.run_for(3.0)
-        
-        # Motor should heat up but we'd disable it before shutdown
-        if motor.temperature > shutdown_temp:
-            motor.enabled = False
-            print(f"✓ Temp shutdown would trigger at {motor.temperature:.1f}°C")
-        else:
-            print(f"✓ Temperature safe: {motor.temperature:.1f}°C")
+        self.assertTrue(motor.enabled)
+        self.assertLess(motor.temperature, motor.temp_limit)
+        print(f"✓ Temperature safe in normal run: {motor.temperature:.1f}°C")
 
 
 class TestGaitGeneration(unittest.TestCase):
@@ -243,14 +272,16 @@ class TestGaitGeneration(unittest.TestCase):
         """Compute foot height during swing (parabolic)"""
         stance_ratio = 0.6
         
+        half = foot_forward_distance / 2
         if phase < stance_ratio:
-            # Stance phase
-            return 0.0, (phase / stance_ratio) * foot_forward_distance
+            # Stance phase: foot on the ground, moving backwards
+            # relative to the body from +half to -half
+            return 0.0, half - (phase / stance_ratio) * foot_forward_distance
         else:
-            # Swing phase
+            # Swing phase: foot lifts and moves forwards, -half to +half
             swing_progress = (phase - stance_ratio) / (1 - stance_ratio)
             height = 0.15 * 4 * swing_progress * (1 - swing_progress)  # 15cm max height
-            forward = foot_forward_distance
+            forward = -half + swing_progress * foot_forward_distance
             return height, forward
     
     def test_gait_cycle(self):
@@ -275,7 +306,9 @@ class TestGaitGeneration(unittest.TestCase):
         """Test minimum foot clearance"""
         min_clearance = 0.05  # 5cm minimum
         
-        for phase in [0.5, 0.6, 0.7, 0.8]:  # Swing phase
+        # Swing phase is phase 0.6-1.0; near its ends the foot is
+        # legitimately close to the ground, so check the middle of swing
+        for phase in [0.65, 0.7, 0.8, 0.9, 0.95]:
             h, d = self.compute_swing_trajectory(phase)
             self.assertGreater(h, min_clearance)
         
@@ -304,3 +337,4 @@ if __name__ == '__main__':
     else:
         print("✗ SOME TESTS FAILED")
     print("="*60 + "\n")
+    sys.exit(0 if result.wasSuccessful() else 1)

@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# C build artifacts (host test binary, objects, firmware outputs)
+*.o
+*.a
+*.elf
+*.hex
+*.bin
+*.map
+motor_control_host
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
